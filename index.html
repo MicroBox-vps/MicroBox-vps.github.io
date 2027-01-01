@@ -207,4 +207,29 @@ d.querySelector('.pk-x').onclick=function(){d.close()};
 d.addEventListener('click',function(e){if(e.target===d)d.close()});
 })();
 </script>
+<script>
+/* ราคาและสถานะระบบจากหน้าแอดมิน ถ้าโหลดไม่ได้จะแสดงค่าเดิมในหน้า */
+(function(){
+fetch("https://nwtllkbwvpkdexqmjsdu.supabase.co/rest/v1/site_settings?id=eq.1&select=data,updated_at",{headers:{apikey:"sb_publishable_S49eK8tXpcgqXF5jMMDz8A_7bDgrWRN"},cache:"no-store"})
+.then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(rows){
+if(!rows.length)return;
+var d=rows[0].data||{},cards=document.querySelectorAll("#plans ~ .grid .plan");
+(d.prices||[]).forEach(function(p,i){
+var el=cards[i]&&cards[i].querySelector(".price");
+if(el&&Number.isInteger(p)&&p>0)el.firstChild.nodeValue="\u0e3f"+p.toLocaleString("en-US")});
+var s=d.status||{},T={ok:"● ระบบทำงานปกติ",warn:"▲ ระบบมีปัญหาบางส่วน",down:"■ ระบบขัดข้อง",maint:"◆ กำลังปิดปรับปรุง"};
+if(!T[s.level])return;
+var box=document.querySelector("#status>div");box.textContent="";
+function add(t,to,tag){var e=document.createElement(tag||"p");e.textContent=t;to.appendChild(e);return e}
+add(T[s.level],box).style.fontWeight="600";
+if(s.message)add(s.message,box).style.whiteSpace="pre-line";
+add("อัปเดตล่าสุด "+new Date(rows[0].updated_at).toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Bangkok"}),box).className="mut";
+if(s.level!=="ok"){
+var a=document.createElement("a");a.href="#status";
+a.style.cssText="display:block;margin-top:24px;border:1px solid var(--fg);padding:14px 18px;font-weight:600";
+a.textContent=T[s.level]+" — ดูรายละเอียด →";
+var m=document.querySelector("main");m.insertBefore(a,m.firstChild)}
+}).catch(function(){});
+})();
+</script>
 </body></html>

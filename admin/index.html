@@ -33,6 +33,9 @@ label{display:block;margin-top:14px;font-size:14px;color:var(--mut)}label input,
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .bar .w{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-block:14px}
 .bar p{flex:1;min-width:180px;font-size:14px}
+.osrow{display:grid;grid-template-columns:1fr 2fr auto;gap:12px;align-items:end;margin-bottom:12px}.osrow label{margin:0}
+@media(max-width:600px){.osrow{grid-template-columns:1fr;border-bottom:1px solid var(--line);padding-bottom:12px}}
+.os-logo-row{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}.os-logo-row label.btn{margin:0;color:var(--fg)}.os-prev{width:44px;height:44px;object-fit:contain}
 .top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 </style>
 </head>
@@ -54,6 +57,12 @@ label{display:block;margin-top:14px;font-size:14px;color:var(--mut)}label input,
   <form id="settings">
     <h2>ราคาแพ็กเกจ (บาท / เดือน)</h2>
     <div class="boxes" id="prices"></div>
+    <h2>ระบบปฏิบัติการ (OS)</h2>
+    <p class="mono">แสดงในแท็บสั่งเช่าและต่ออายุ · คั่นเวอร์ชันด้วยจุลภาค ( , ) · โลโก้ใช้ไฟล์ PNG, JPG, WEBP หรือ SVG</p>
+    <div id="osRows"></div>
+    <button type="button" id="addOs">+ เพิ่ม OS</button>
+    <h2>ระยะเวลาเช่า / ต่ออายุ</h2>
+    <label>ตัวเลือก คั่นด้วยจุลภาค ( , )<input id="terms" required></label>
     <h2>สถานะระบบ</h2>
     <label>สถานะ<select id="level">
       <option value="ok">● ระบบทำงานปกติ</option>
@@ -85,6 +94,62 @@ for (let i = 0; i < 8; i++) {
 }
 const priceInputs = [...document.querySelectorAll("#prices input")];
 
+const DEFAULT_OS = [
+  { name: "Ubuntu", versions: ["26.04 LTS", "24.04 LTS", "22.04 LTS", "20.04 LTS", "18.04 LTS"] },
+  { name: "Windows Server", versions: ["2025 Evaluation", "2022 Standard (BYOL)", "2019 Standard (BYOL)", "2016 Standard (BYOL)"] }
+];
+const DEFAULT_TERMS = ["1 เดือน", "3 เดือน", "6 เดือน", "12 เดือน"];
+const list = text => text.split(",").map(x => x.trim()).filter(Boolean);
+let saved = {};
+
+function dirty() { $("saveMsg").textContent = "มีการแก้ไขที่ยังไม่บันทึก"; }
+
+// ย่อรูปเหลือไม่เกิน 96px เก็บเป็น PNG ในข้อมูลหน้าเว็บ ไม่ต้องตั้งค่า Storage
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth || 96, h = img.naturalHeight || 96;
+    const k = Math.min(1, 96 / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * k));
+    c.height = Math.max(1, Math.round(h * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/png");
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function addOsRow(os = { name: "", versions: [] }) {
+  const row = document.createElement("div");
+  row.className = "osrow";
+  row.innerHTML = `<label>ชื่อ OS<input class="os-name" maxlength="40" required></label>
+    <label>เวอร์ชัน (เว้นว่างได้)<input class="os-ver" maxlength="300"></label>
+    <button type="button" class="os-del">ลบ OS</button>
+    <div class="os-logo-row"><img class="os-prev" alt=""><label class="btn">เลือกโลโก้<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label><button type="button" class="os-nologo">ลบโลโก้</button></div>`;
+  const prev = row.querySelector(".os-prev");
+  const setLogo = src => {
+    row.dataset.logo = src || "";
+    if (src) prev.src = src; else prev.removeAttribute("src");
+    prev.hidden = row.querySelector(".os-nologo").hidden = !src;
+  };
+  setLogo(os.logo);
+  row.querySelector(".os-nologo").onclick = () => { setLogo(""); dirty(); };
+  row.querySelector("input[type=file]").onchange = async e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try { setLogo(await shrink(file)); dirty(); }
+    catch (err) { $("saveMsg").textContent = "เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์อื่น"; }
+  };
+  row.querySelector(".os-name").value = os.name;
+  row.querySelector(".os-ver").value = os.versions.join(", ");
+  row.querySelector(".os-del").onclick = () => { row.remove(); dirty(); };
+  $("osRows").appendChild(row);
+}
+$("addOs").onclick = () => { addOsRow(); dirty(); $("osRows").lastChild.querySelector("input").focus(); };
+
 function showLogin(text = "") {
   $("login").hidden = false;
   $("dashboard").hidden = true;
@@ -99,6 +164,10 @@ async function loadSettings() {
     $("saveMsg").textContent = "โหลดข้อมูลไม่ได้ ตรวจว่ารัน supabase-setup.sql แล้ว" + (error ? " (" + error.message + ")" : "");
     return;
   }
+  saved = data.data;
+  $("osRows").textContent = "";
+  (saved.os || DEFAULT_OS).forEach(addOsRow);
+  $("terms").value = (saved.terms || DEFAULT_TERMS).join(", ");
   priceInputs.forEach((el, i) => el.value = data.data.prices[i]);
   $("level").value = data.data.status.level;
   $("note").value = data.data.status.message;
@@ -138,14 +207,28 @@ $("settings").oninput = () => $("saveMsg").textContent = "มีการแก�
 
 $("settings").onsubmit = async e => {
   e.preventDefault();
+  const os = [...document.querySelectorAll(".osrow")].map(row => ({
+    name: row.querySelector(".os-name").value.trim(),
+    versions: list(row.querySelector(".os-ver").value),
+    logo: row.dataset.logo
+  })).filter(o => o.name);
+  const terms = list($("terms").value);
+  if (!os.length || !terms.length) {
+    $("saveMsg").textContent = "ต้องมี OS และระยะเวลาอย่างน้อยอย่างละ 1 รายการ";
+    return;
+  }
   $("saveBtn").disabled = true;
   $("saveMsg").textContent = "กำลังบันทึก...";
   const payload = {
+    ...saved,
+    os,
+    terms,
     prices: priceInputs.map(el => Number(el.value)),
     status: { level: $("level").value, message: $("note").value.trim() }
   };
   const { data, error } = await supabaseClient.from("site_settings")
     .update({ data: payload, updated_at: new Date().toISOString() }).eq("id", 1).select("id");
+  if (!error && data.length) saved = payload;
   $("saveBtn").disabled = false;
   $("saveMsg").textContent = error || !data.length
     ? "บันทึกไม่สำเร็จ: " + (error ? error.message : "บัญชีนี้ไม่มีสิทธิ์แก้ไข")
